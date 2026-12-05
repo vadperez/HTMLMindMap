@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.3 — 5 Dec 2026
+- Fix: a new subtopic disappeared when you clicked into the details pane (title, note, DOI…) before typing its title, in the map and in the outline. It now stays, and an untitled topic shows as “Untitled”. Esc, or Enter on an empty title, still takes it back.
+- Fix: the first click into the details pane while a title was being typed was lost (focus jumped back to the map, and the next keystrokes started a new title edit; buttons such as Topic / Reference did nothing).
+- Fix: switching to another window while typing a title (e.g. to copy it from a PDF) closed the editor; it now stays open.
+
 ## 1.2.2 — 19 Nov 2026
 - Installs from its web address (GitHub Pages) as an app that works offline; updates are offered with a "Restart now" bar.
 - A tutorial map opens the first time; File › Tutorial and Help open it again.

@@ -14,7 +14,7 @@
  *
  * To publish a new release: change VERSION, commit, push.
  */
-const VERSION = '1.2.2';
+const VERSION = '1.2.3';
 const PREFIX = 'htmlmindmap-';            // namespaced: the origin <user>.github.io may host other sites
 const CACHE = PREFIX + VERSION;
 const ASSETS = [

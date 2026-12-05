@@ -103,7 +103,7 @@ GitHub Free publishes Pages only from **public** repositories.
 
 1. On GitHub: **New repository** › name `HTMLMindMap` › **Public** › no README or licence (they are included here) › *Create*.
 2. *uploading an existing file* › drag in everything from this folder (`README.md`, `CHANGELOG.md`, `.gitignore`, `.gitattributes`, `docs\`, `tools\`) › *Commit changes*.
-   With Git instead: `git init`, `git add .`, `git commit -m "MindMap 1.2.2"`, `git branch -M main`, `git remote add origin https://github.com/<your-user>/HTMLMindMap.git`, `git push -u origin main`.
+   With Git instead: `git init`, `git add .`, `git commit -m "MindMap 1.2.3"`, `git branch -M main`, `git remote add origin https://github.com/<your-user>/HTMLMindMap.git`, `git push -u origin main`.
 3. **Settings › Pages** › *Build and deployment* › Source **Deploy from a branch** › Branch **main**, folder **/docs** › *Save*.
 4. After about a minute the address appears at the top of that page: `https://<your-user>.github.io/HTMLMindMap/`.
 

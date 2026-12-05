@@ -12,7 +12,7 @@
 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MindMap tutorial</title>
-<meta name="generator" content="MindMap 1.2.2">
+<meta name="generator" content="MindMap 1.2.3">
 <meta name="mindmap-format" content="1">
 <meta name="mindmap-id" content="b6f1c0de-7a11-4c1e-9d2a-tutorial0001">
 <meta name="mindmap-created" content="2026-11-19T12:00:00.000Z">
@@ -596,7 +596,7 @@ html.no-js body{background:#fff;overflow:auto}
 /* ---- 01-util.js ---- */
 /* MindMap — single-file mind map editor. Utilities. */
 'use strict';
-const VERSION = '1.2.2';
+const VERSION = '1.2.3';
 const BUILD_DATE = '2026-11-19';
 const FORMAT_VERSION = 1;
 
@@ -2934,6 +2934,27 @@ const App = {
     App.exec(r.cmd, 'Add topic');
     App.afterAdd(r.id);
   },
+  /* A brand-new topic left without a title is taken back (Esc, Enter on an empty title, or a click elsewhere on the map).
+     Returns true if it was. Not used when the user moved on to the details pane: they are still working on that topic. */
+  dropNewEmpty(id) {
+    const m = App.m;
+    const last = m.undoStack[m.undoStack.length - 1];
+    if (!(last && last.cmd.t === 'add' && last.cmd.nodes[0].id === id)) return false;
+    const parent = (m.get(id) || {}).parent;
+    m.undo();
+    m.redoStack.pop();
+    if (parent && m.get(parent)) App.sel = parent;
+    App.refreshNow();
+    return true;
+  },
+  /* where focus went when an inline title editor lost it */
+  blurWhere(ev) {
+    const t = ev && ev.relatedTarget;
+    if (Inspector.ptr || (t && t.closest && t.closest('#mm-inspector'))) return 'pane';
+    return t ? 'away' : 'blur';
+  },
+  /* switching to another window (e.g. to copy a title from a PDF) blurs the editor too: keep it open, Chrome gives it focus back */
+  editorStays() { return !document.hasFocus(); },
   afterAdd(id) {
     App.sel = id;
     App.refreshNow();
@@ -4222,28 +4243,29 @@ const MapView = {
     ta.focus();
     if (selectAll) ta.select(); else ta.setSelectionRange(ta.value.length, ta.value.length);
     let done = false;
-    const finish = (commit, then) => {
+    /* how: 'key' (Enter/Esc/Tab), 'pane' (focus went to the details pane: keep the topic, even untitled), 'away' (focus went elsewhere), 'blur' (nowhere in particular) */
+    const finish = (commit, then, how) => {
       if (done) return;
       done = true;
       const v = ta.value.replace(/\s+$/, '');
       ta.remove();
-      this.el.focus({ preventScroll: true });
-      if (commit) App.setTitle(id, v);
-      if ((!commit || !v) && !n.title && App.m.get(id) && !App.m.get(id).children.length) {
-        const last = App.m.undoStack[App.m.undoStack.length - 1];
-        if (last && last.cmd.t === 'add' && last.cmd.nodes[0].id === id) { App.m.undo(); App.m.redoStack.pop(); App.refreshNow(); return; }
-      }
-      App.refreshNow();
-      if (then) then();
+      if (how !== 'pane' && how !== 'away') this.el.focus({ preventScroll: true });
+      const dropped = Inspector.holdWhile(how === 'pane', () => {
+        if (commit) App.setTitle(id, v);
+        if (how !== 'pane' && (!commit || !v) && !n.title && App.m.get(id) && !App.m.get(id).children.length && App.dropNewEmpty(id)) return true;
+        App.refreshNow();
+        return false;
+      });
+      if (then && !dropped) then();
     };
     ta.addEventListener('input', fit);
     ta.addEventListener('keydown', (ev) => {
       ev.stopPropagation();
-      if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); finish(true); }
-      else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
-      else if (ev.key === 'Tab') { ev.preventDefault(); finish(true, () => App.addChild()); }
+      if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); finish(true, null, 'key'); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); finish(false, null, 'key'); }
+      else if (ev.key === 'Tab') { ev.preventDefault(); finish(true, () => App.addChild(), 'key'); }
     });
-    ta.addEventListener('blur', () => finish(true));
+    ta.addEventListener('blur', (ev) => { if (App.editorStays()) return; finish(true, null, App.blurWhere(ev)); });
   },
 
   /* ---------- keyboard ---------- */
@@ -4480,25 +4502,26 @@ const Outline = {
     inp.focus();
     if (selectAll) inp.select();
     let done = false;
-    const finish = (commit, then) => {
+    /* how: as in MapView.edit — 'pane' keeps a new topic even without a title, and focus is left where the user put it */
+    const finish = (commit, then, how) => {
       if (done) return;
       done = true;
       const v = inp.value.trim();
-      if ((!commit || !v) && !n.title && !n.children.length) {
-        const last = App.m.undoStack[App.m.undoStack.length - 1];
-        if (last && last.cmd.t === 'add' && last.cmd.nodes[0].id === id) { App.m.undo(); App.m.redoStack.pop(); App.refreshNow(); this.el.focus(); return; }
-      }
-      if (commit) App.setTitle(id, n.title.includes('\n') && v === n.title.replace(/\s*\n\s*/g, ' ') ? n.title : v);
-      App.refreshNow();
-      this.el.focus({ preventScroll: true });
+      const refocus = how !== 'pane' && how !== 'away';
+      if (how !== 'pane' && (!commit || !v) && !n.title && !n.children.length && App.dropNewEmpty(id)) { if (refocus) this.el.focus(); return; }
+      Inspector.holdWhile(how === 'pane', () => {
+        if (commit) App.setTitle(id, n.title.includes('\n') && v === n.title.replace(/\s*\n\s*/g, ' ') ? n.title : v);
+        App.refreshNow();
+      });
+      if (refocus) this.el.focus({ preventScroll: true });
       if (then) then();
     };
     inp.addEventListener('keydown', (ev) => {
       ev.stopPropagation();
-      if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
-      else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+      if (ev.key === 'Enter') { ev.preventDefault(); finish(true, null, 'key'); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); finish(false, null, 'key'); }
     });
-    inp.addEventListener('blur', () => finish(true));
+    inp.addEventListener('blur', (ev) => { if (App.editorStays()) return; finish(true, null, App.blurWhere(ev)); });
   },
   onKey(e) {
     const k = e.key;
@@ -4533,7 +4556,15 @@ const Inspector = {
     const m = App.m;
     const n = m.get(App.sel);
     const active = document.activeElement;
-    if (active && box.contains(active) && box.dataset.id === App.sel && /INPUT|TEXTAREA|SELECT/.test(active.tagName)) return;
+    if (!box._mmWired) this.wire(box);
+    /* Same topic, and the user is typing in a field, clicking into the pane, or focus is on its way here:
+       rebuilding now would destroy the field under the cursor (the click or keystroke would be lost). Update values in place. */
+    if (n && box.dataset.id === App.sel && (this.ptr || this.hold || (active && box.contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName)))) {
+      this.sync(box, n, active);
+      this.stale = true;
+      return;
+    }
+    this.stale = false;
     box.dataset.id = App.sel || '';
     box.innerHTML = '';
     const h = U.h;
@@ -4554,7 +4585,7 @@ const Inspector = {
     const field = (label, key, opts) => {
       opts = opts || {};
       const multi = opts.rows;
-      const inp = h(multi ? 'textarea' : 'input', { class: 'mm-input' + (opts.cls ? ' ' + opts.cls : ''), rows: multi || null, placeholder: opts.ph || '', spellcheck: opts.spell ? 'true' : 'false', 'aria-label': label });
+      const inp = h(multi ? 'textarea' : 'input', { class: 'mm-input' + (opts.cls ? ' ' + opts.cls : ''), rows: multi || null, placeholder: opts.ph || '', spellcheck: opts.spell ? 'true' : 'false', 'aria-label': label, 'data-key': key });
       inp.value = n[key] || '';
       const commit = () => {
         let v = inp.value;
@@ -4673,6 +4704,31 @@ const Inspector = {
   set(id, f, label) {
     App.exec({ t: 'set', id: id, f: f }, label);
     App.refreshNow();
+  },
+  ptr: false,
+  hold: false,
+  stale: false,
+  wire(box) {
+    box._mmWired = true;
+    /* pointerdown comes before the focus change, so the title editor knows the click is going to this pane */
+    box.addEventListener('pointerdown', () => { this.ptr = true; }, true);
+    const up = () => { if (!this.ptr) return; setTimeout(() => { this.ptr = false; if (this.stale) this.render(); }, 0); };
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    box.addEventListener('focusout', (e) => { if (this.stale && !box.contains(e.relatedTarget)) setTimeout(() => { if (!box.contains(document.activeElement)) this.render(); }, 0); });
+  },
+  holdWhile(on, fn) {
+    if (!on) return fn();
+    this.hold = true;
+    try { return fn(); } finally { this.hold = false; }
+  },
+  /* bring the fields' values up to date without rebuilding the pane; the field being typed in is left alone */
+  sync(box, n, active) {
+    box.querySelectorAll('[data-key]').forEach((el) => {
+      if (el === active) return;
+      const v = n[el.dataset.key] || '';
+      if (el.value !== v) { el.value = v; el.dispatchEvent(new Event('input')); }
+    });
   }
 };
 
@@ -7075,6 +7131,7 @@ function mmFatal(e) {
     }
     if (Prefs.d.seen !== VERSION) {
       const NEWS = [
+        ['1.2.3', 'a new subtopic no longer disappears when you click into the details pane before typing its title; a click into the details pane works the first time; switching to another window while typing a title keeps the editor open.'],
         ['1.2.2', 'the central topic keeps its note and tags when a map is reopened (they were lost before); MindMap installs from its web address as an app that works offline; a tutorial map opens the first time (File › Tutorial).'],
         ['1.2.1', '.mmap files that strict XML rejects (characters pasted from Word or PDFs, HTML entities, other encodings, damaged XML) now import; the import report lists what was repaired.'],
         ['1.2.0', 'press Delete on the central topic to let a main topic take its place; Shift+Delete removes a topic but keeps its subtopics; branch colours in the details pane, including “each subtopic its own colour”.'],
